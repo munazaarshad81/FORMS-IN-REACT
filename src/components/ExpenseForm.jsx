@@ -1,37 +1,63 @@
-import { useForm } from "react-hook-form";
-import { useState } from "react";
+import { useForm } from "react-hook-form"; 
+import { useState } from "react"; 
 import "./ExpenseForm.css";
 import { useMutation } from "@tanstack/react-query";
+import {useReactTable,getCoreRowModel,flexRender,} from "@tanstack/react-table";
 
 export default function ExpenseForm() {
   const { register, handleSubmit, formState: { errors }, watch, reset } = useForm();
   const [selectedFile, setSelectedFile] = useState(null);
+  const [expenses, setExpenses] = useState([]);
+  const [editingExpenseId, setEditingExpenseId] = useState(null); 
+  
+  
+  
+  const onSubmit = (data) => { 
+  const expenseData = { 
+    ...data, 
+    selectedFile: selectedFile?.name || null, 
+    id: editingExpenseId || Date.now(),
+  };
 
-  const onSubmit = (data) => {
-  mutate({ ...data, selectedFile });
+  if (editingExpenseId) {
+    // Update existing expense
+    setExpenses((prev) =>
+      prev.map((exp) => (exp.id === editingExpenseId ? expenseData : exp))
+    );
+    setEditingExpenseId(null); // Reset edit mode
+  } else {
+    // Add new expense
+    setExpenses((prev) => [...prev, expenseData]);
+  }
+
+  // Reset form and file selection
+  reset(); 
+  setSelectedFile(null);
+
+  mutate(expenseData); // Send to API
 };
 
 
 
-  const currency = watch("currency");
+  const currency = watch("currency"); //Tracks currency selection
 
-  const addExpense = async (data) => {
+  const addExpense = async (data) => { //Async function for API call
   const response = await fetch("https://jsonplaceholder.typicode.com/posts", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
     },
-    body: JSON.stringify(data),
+    body: JSON.stringify(data), //Converts JS object → JSON
   });
 
   if (!response.ok) {
     throw new Error("Failed to add expense");
   }
 
-  return response.json();
+  return response.json(); //Converts response → JS object
 };
 
-const { mutate, isPending, isSuccess, isError, reset: resetMutation } = useMutation({
+const { mutate, isPending, isSuccess, isError, reset: resetMutation } = useMutation({//Initializes mutation
   mutationFn: addExpense,
   onSuccess: () => {
     alert("Expense added successfully ✅");
@@ -39,6 +65,71 @@ const { mutate, isPending, isSuccess, isError, reset: resetMutation } = useMutat
     setSelectedFile(null);
     setTimeout(() => resetMutation(), 2000);
   },
+});
+
+
+const columns = [
+  {
+    header: "Type",
+    accessorKey: "type", //Picks value from data
+  },
+  {
+    header: "Category",
+    accessorKey: "category",
+  },
+  {
+    header: "Description",
+    accessorKey: "description",
+  },
+  {
+  header: "Amount",
+  accessorKey: "amount",
+  cell: (info) => `Rs. ${info.getValue()}`,
+},
+  {
+    header: "Currency",
+    accessorKey: "currency",
+  },
+  {
+    header: "Date",
+    accessorKey: "expenseDate",
+  },
+  {
+  header: "File",
+  accessorKey: "selectedFile",
+},
+{
+  header: "Actions",
+  cell: ({ row }) => (
+    <div style={{ display: "flex", gap: "8px" }}>
+      <button
+        onClick={() => {
+          const expense = row.original;
+          // Populate form with selected expense
+          reset(expense);
+          setSelectedFile(expense.selectedFile ? { name: expense.selectedFile } : null);
+          setEditingExpenseId(expense.id);
+        }}
+      >
+        Edit
+      </button>
+
+      <button
+        onClick={() =>
+          setExpenses((prev) => prev.filter((e) => e.id !== row.original.id))
+        }
+      >
+        Delete
+      </button>
+    </div>
+  ),
+}
+];
+
+const table = useReactTable({ // Creates table instance
+  data: expenses,
+  columns,
+  getCoreRowModel: getCoreRowModel(),
 });
 
   return (
@@ -124,8 +215,10 @@ const { mutate, isPending, isSuccess, isError, reset: resetMutation } = useMutat
               <label className="expense-label">Exchange Rate *</label>
               <input
                 type="number"
-                {...register("exchangeRate", { required: "Exchange Rate is required" })}
-                disabled={currency === "PKR"}
+               {...register("exchangeRate", {
+  required: currency !== "PKR" ? "Exchange Rate is required" : false
+})} disabled={currency === "PKR"}
+  
                 placeholder="Enter exchange rate"
                 style={{ backgroundColor: currency === "PKR" ? "#e5e7eb" : "#fff9c4" }}
                 className="expense-input"
@@ -154,17 +247,78 @@ const { mutate, isPending, isSuccess, isError, reset: resetMutation } = useMutat
           </div>
 
           {/* Submit */}
-        <button 
+       <button 
   type="submit" 
   className="expense-button"
   disabled={isPending}
 >
-  {isPending ? "Submitting..." : "Add Expense"}
+  {isPending ? "Submitting..." : editingExpenseId ? "Update Expense" : "Add Expense"}
 </button>
 
 {isSuccess && <p style={{ color: "green" }}>Expense Added Successfully ✅</p>}
 {isError && <p style={{ color: "red" }}>Something went wrong ❌</p>}
         </form>
+
+{expenses.length > 0 && (
+  <div style={{ marginTop: "30px" }}>
+    <h2>Expenses List</h2>
+
+    <div style={{ overflowX: "auto" }}>
+      <table
+        style={{
+          width: "100%",
+          borderCollapse: "collapse",
+          fontSize: "14px",
+          minWidth: "600px",
+        }}
+      >
+        <thead>
+          {table.getHeaderGroups().map((headerGroup) => (
+            <tr key={headerGroup.id}>
+              {headerGroup.headers.map((header) => (
+                <th
+                  key={header.id}
+                  style={{
+                    padding: "8px",
+                    border: "1px solid #ddd",
+                    backgroundColor: "#f3f4f6",
+                    textAlign: "left",
+                  }}
+                >
+                  {flexRender(header.column.columnDef.header, header.getContext())}
+                </th>
+              ))}
+            </tr>
+          ))}
+        </thead>
+
+        <tbody>
+          {table.getRowModel().rows.map((row) => (
+            <tr key={row.id}>
+              {row.getVisibleCells().map((cell) => (
+                <td
+                  key={cell.id}
+                  style={{
+                    padding: "8px",
+                    border: "1px solid #ddd",
+                    maxWidth: "150px",
+                    whiteSpace: "nowrap",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                  }}
+                >
+                  {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </div>
+)}
+      
+       
       </div>
     </div>
   );
